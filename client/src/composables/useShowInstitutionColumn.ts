@@ -1,13 +1,11 @@
 import { computed } from "vue";
-import { useUserAccountStore as useAuthenticatedUserAccountStore } from "@/stores/authentication/userAccountStore.ts";
-import { UserRoleEnum } from "@/models/userRoleEnum.ts";
+import { useCurrentUser } from "@/composables/useCurrentUser.ts";
 
 export const useShowInstitutionColumn = () => {
-    const authenticatedUserAccountStore = useAuthenticatedUserAccountStore();
+    const { data: currentUser } = useCurrentUser();
 
     return computed(() => {
-        const roles =
-            authenticatedUserAccountStore.userAccount?.userRoles ?? [];
-        return roles.includes(UserRoleEnum.SEB_SERVER_ADMIN);
+        const roles = currentUser.value?.userRoles ?? [];
+        return roles.includes("SEB_SERVER_ADMIN");
     });
 };

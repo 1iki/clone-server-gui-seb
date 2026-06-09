@@ -1,7 +1,7 @@
 import { defineStore } from "pinia";
-import { UserRoleEnum } from "@/models/userRoleEnum";
+import type { UserRole } from "@/models/userAccount";
 import { ExamStatusEnum } from "@/models/seb-server/examFiltersEnum";
-import { useUserAccountStore } from "@/stores/authentication/userAccountStore";
+import { getCurrentUser } from "@/composables/useCurrentUser";
 import * as generalUtils from "@/utils/generalUtils";
 import { ref } from "vue";
 import { Exam } from "@/models/seb-server/exam";
@@ -71,11 +71,11 @@ export enum GUIAction {
 }
 
 export const useAbilities = defineStore("ability", () => {
-    const guiComponents = ref<Map<UserRoleEnum, Set<GUIComponent>>>(
-        new Map<UserRoleEnum, Set<GUIComponent>>(),
+    const guiComponents = ref<Map<UserRole, Set<GUIComponent>>>(
+        new Map<UserRole, Set<GUIComponent>>(),
     );
-    const guiActions = ref<Map<UserRoleEnum, Set<GUIAction>>>(
-        new Map<UserRoleEnum, Set<GUIAction>>(),
+    const guiActions = ref<Map<UserRole, Set<GUIAction>>>(
+        new Map<UserRole, Set<GUIAction>>(),
     );
     const examStatusActions = ref<Map<ExamStatusEnum, Set<GUIAction>>>(
         new Map<ExamStatusEnum, Set<GUIAction>>(),
@@ -92,7 +92,7 @@ export const useAbilities = defineStore("ability", () => {
     // --- GUI Component Privileges -----------------------
 
     guiComponents.value.set(
-        UserRoleEnum.SEB_SERVER_ADMIN,
+        "SEB_SERVER_ADMIN",
         new Set<GUIComponent>([
             GUIComponent.NavigationOverview,
             GUIComponent.Settings,
@@ -103,7 +103,7 @@ export const useAbilities = defineStore("ability", () => {
 
     // --- INSTITUTIONAL_ADMIN component privileges
     guiComponents.value.set(
-        UserRoleEnum.INSTITUTIONAL_ADMIN,
+        "INSTITUTIONAL_ADMIN",
         new Set<GUIComponent>([
             GUIComponent.NavigationOverview,
             GUIComponent.Home,
@@ -121,7 +121,7 @@ export const useAbilities = defineStore("ability", () => {
 
     // --- EXAM_ADMIN component privileges
     guiComponents.value.set(
-        UserRoleEnum.EXAM_ADMIN,
+        "EXAM_ADMIN",
         new Set<GUIComponent>([
             GUIComponent.Home,
             GUIComponent.PrepareExam,
@@ -138,7 +138,7 @@ export const useAbilities = defineStore("ability", () => {
 
     // --- EXAM_SUPPORTER component privileges
     guiComponents.value.set(
-        UserRoleEnum.EXAM_SUPPORTER,
+        "EXAM_SUPPORTER",
         new Set<GUIComponent>([
             GUIComponent.Home,
             GUIComponent.Exams,
@@ -153,7 +153,7 @@ export const useAbilities = defineStore("ability", () => {
 
     // // --- SEB_SERVER_ADMIN action privileges
     // guiActions.value.set(
-    //     UserRoleEnum.SEB_SERVER_ADMIN,
+    //     "SEB_SERVER_ADMIN",
     //     new Set<GUIAction>([
     //         GUIAction.CreateUserAccount,
     //         GUIAction.EditUserAccount,
@@ -163,7 +163,7 @@ export const useAbilities = defineStore("ability", () => {
 
     // --- INSTITUTIONAL_ADMIN action privileges
     guiActions.value.set(
-        UserRoleEnum.INSTITUTIONAL_ADMIN,
+        "INSTITUTIONAL_ADMIN",
         new Set<GUIAction>([
             // Exam actions
             GUIAction.ArchiveExam,
@@ -175,7 +175,7 @@ export const useAbilities = defineStore("ability", () => {
 
     // --- EXAM_ADMIN action privileges
     guiActions.value.set(
-        UserRoleEnum.EXAM_ADMIN,
+        "EXAM_ADMIN",
         new Set<GUIAction>([
             // Exam actions
             GUIAction.EditExamSettings,
@@ -198,7 +198,7 @@ export const useAbilities = defineStore("ability", () => {
 
     // --- EXAM_SUPPORTER action privileges
     guiActions.value.set(
-        UserRoleEnum.EXAM_SUPPORTER,
+        "EXAM_SUPPORTER",
         new Set<GUIAction>([
             // Exam actions
             GUIAction.EditExamSettings,
@@ -219,7 +219,7 @@ export const useAbilities = defineStore("ability", () => {
 
     // --- TEACHER action privileges
     guiActions.value.set(
-        UserRoleEnum.TEACHER,
+        "TEACHER",
         new Set<GUIAction>([
             // Exam actions
             GUIAction.ApplyTestRun,
@@ -310,15 +310,11 @@ export const useAbilities = defineStore("ability", () => {
     );
 
     function canView(view: GUIComponent): boolean {
-        const user = useUserAccountStore().userAccount;
+        const user = getCurrentUser();
         if (user == null) return false;
 
         for (const role of user.userRoles) {
-            const roleEnum = generalUtils.findEnumValue(UserRoleEnum, role);
-            if (
-                roleEnum != null &&
-                guiComponents.value.get(roleEnum)?.has(view)
-            ) {
+            if (guiComponents.value.get(role)?.has(view)) {
                 return true;
             }
         }
@@ -327,15 +323,11 @@ export const useAbilities = defineStore("ability", () => {
     }
 
     function canDo(action: GUIAction): boolean {
-        const user = useUserAccountStore().userAccount;
+        const user = getCurrentUser();
         if (user == null) return false;
 
         for (const role of user.userRoles) {
-            const roleEnum = generalUtils.findEnumValue(UserRoleEnum, role);
-            if (
-                roleEnum != null &&
-                guiActions.value.get(roleEnum)?.has(action)
-            ) {
+            if (guiActions.value.get(role)?.has(action)) {
                 return true;
             }
         }
@@ -344,7 +336,7 @@ export const useAbilities = defineStore("ability", () => {
 
     // This would be for special case, when we need to know if a user has Exam access on Exam supporter mapping
     function isExamSupporter(exam: Exam): boolean {
-        const user = useUserAccountStore().userAccount;
+        const user = getCurrentUser();
         if (user == null) return false;
 
         // check if the user is assigned as supporter
@@ -358,7 +350,7 @@ export const useAbilities = defineStore("ability", () => {
             return false;
         }
 
-        const user = useUserAccountStore().userAccount;
+        const user = getCurrentUser();
         if (user == null) return false;
         if (user.institutionId != exam.institutionId) {
             return false;

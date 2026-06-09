@@ -14,26 +14,32 @@ export const useUserAccountsOverview = () => {
 
     const userAccountDetailRoute = (
         item: TableItem,
-    ): RouteLocationAsRelative | null =>
+    ): RouteLocationAsRelative | undefined =>
         item.uuid != null
             ? {
                   name: "/(app)/user-account/[userUuid]/",
                   params: { userUuid: String(item.uuid) },
               }
-            : null;
+            : undefined;
 
     const { headers, cellFormatters } = useUserAccountsTableHeaders();
 
     const list = useUserAccountsList();
 
     const {
-        removeUserAccountFromItem,
+        removeUserAccount,
         error: deleteError,
-        loading: deleteLoading,
+        isPending: deleteLoading,
     } = useDeleteUserAccount();
 
     const deleteFlow = useEntityDeleteFlow({
-        remove: removeUserAccountFromItem,
+        remove: async (item) => {
+            try {
+                await removeUserAccount(String(item.uuid));
+            } catch {
+                /* empty */
+            }
+        },
         error: deleteError,
         loading: deleteLoading,
         contextLabel: "useraccount",
@@ -42,13 +48,19 @@ export const useUserAccountsOverview = () => {
     });
 
     const {
-        toggleUserAccountStatusFromItem,
+        changeUserAccountStatus,
         error: statusError,
-        loading: statusLoading,
+        isPending: statusLoading,
     } = useToggleUserAccountStatus();
 
     const statusFlow = useEntityStatusFlow({
-        toggle: toggleUserAccountStatusFromItem,
+        toggle: async (item) => {
+            try {
+                await changeUserAccountStatus(String(item.uuid), !!item.active);
+            } catch {
+                /* empty */
+            }
+        },
         error: statusError,
         loading: statusLoading,
         contextLabel: "useraccount.status",

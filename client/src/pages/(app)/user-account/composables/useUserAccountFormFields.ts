@@ -1,11 +1,29 @@
 import { computed, ref, watch } from "vue";
 import moment from "moment-timezone";
-import { useRules } from "vuetify/labs/rules";
 import i18n from "@/i18n";
 import { FormField } from "@/components/widgets/formBuilder/types.ts";
 import { useInstitutions } from "@/composables/useInstitutions.ts";
-import { useUserAccountStore } from "@/stores/authentication/userAccountStore.ts";
-import { UserRoleEnum } from "@/models/userRoleEnum.ts";
+import { getCurrentUser } from "@/composables/useCurrentUser.ts";
+import { useZodFormRules } from "@/composables/useZodFormRules.ts";
+import {
+    USER_ROLES,
+    userAccountCreateSchema,
+    userAccountSchema,
+    type UserRole,
+} from "@/models/userAccount.ts";
+
+const ADMIN_VISIBLE_ROLES: ReadonlySet<UserRole> = new Set<UserRole>([
+    "SEB_SERVER_ADMIN",
+    "INSTITUTIONAL_ADMIN",
+    "EXAM_ADMIN",
+    "EXAM_SUPPORTER",
+]);
+
+const INSTITUTIONAL_VISIBLE_ROLES: ReadonlySet<UserRole> = new Set<UserRole>([
+    "INSTITUTIONAL_ADMIN",
+    "EXAM_ADMIN",
+    "EXAM_SUPPORTER",
+]);
 
 const timezoneOptions = moment.tz
     .names()
@@ -26,7 +44,12 @@ export const useUserAccountFormFields = (mode: UserAccountFormMode) => {
     );
     const password = ref<string | undefined>(undefined);
     const confirmPassword = ref<string | undefined>(undefined);
-    const role = ref<string | undefined>(undefined);
+    const role = ref<UserRole | undefined>(undefined);
+
+    const { isRequired, lengthRules, formatRules } = useZodFormRules();
+
+    const sharedSchema =
+        mode === "create" ? userAccountCreateSchema : userAccountSchema;
 
     const {
         data: institutions,
@@ -34,12 +57,10 @@ export const useUserAccountFormFields = (mode: UserAccountFormMode) => {
         error: errorInstitutions,
     } = useInstitutions();
 
-    const authenticatedUser = useUserAccountStore().userAccount;
+    const authenticatedUser = getCurrentUser();
     const userRoles = authenticatedUser?.userRoles ?? [];
-    const hasSebServerAdmin = userRoles.includes(UserRoleEnum.SEB_SERVER_ADMIN);
-    const hasInstitutionalAdmin = userRoles.includes(
-        UserRoleEnum.INSTITUTIONAL_ADMIN,
-    );
+    const hasSebServerAdmin = userRoles.includes("SEB_SERVER_ADMIN");
+    const hasInstitutionalAdmin = userRoles.includes("INSTITUTIONAL_ADMIN");
 
     const institutionSelectDisabled = ref(
         !hasSebServerAdmin || mode !== "create",
@@ -71,28 +92,17 @@ export const useUserAccountFormFields = (mode: UserAccountFormMode) => {
     );
 
     const availableRoles = computed(() => {
-        const allRoles = Object.values(UserRoleEnum).map((r) => ({
-            value: r,
-            text: i18n.global.t(`general.userRoles.${r}`),
+        const allRoles = USER_ROLES.map((value) => ({
+            value,
+            text: i18n.global.t(`general.userRoles.${value}`),
         }));
 
         if (hasSebServerAdmin) {
-            return allRoles.filter((r) =>
-                [
-                    UserRoleEnum.SEB_SERVER_ADMIN,
-                    UserRoleEnum.INSTITUTIONAL_ADMIN,
-                    UserRoleEnum.EXAM_ADMIN,
-                    UserRoleEnum.EXAM_SUPPORTER,
-                ].includes(r.value as UserRoleEnum),
-            );
+            return allRoles.filter((r) => ADMIN_VISIBLE_ROLES.has(r.value));
         }
         if (hasInstitutionalAdmin) {
             return allRoles.filter((r) =>
-                [
-                    UserRoleEnum.INSTITUTIONAL_ADMIN,
-                    UserRoleEnum.EXAM_ADMIN,
-                    UserRoleEnum.EXAM_SUPPORTER,
-                ].includes(r.value as UserRoleEnum),
+                INSTITUTIONAL_VISIBLE_ROLES.has(r.value),
             );
         }
         return [];
@@ -102,6 +112,9 @@ export const useUserAccountFormFields = (mode: UserAccountFormMode) => {
     const errors = computed(() =>
         [errorInstitutions.value].filter((e) => e !== undefined),
     );
+    const confirmPasswordRule = (value: string | undefined) =>
+        value === password.value ||
+        i18n.global.t("userAccount.general.validation.passwordsDontMatch");
 
     const leftFormFields = computed<FormField[]>(() => {
         if (loading.value) return [];
@@ -113,7 +126,7 @@ export const useUserAccountFormFields = (mode: UserAccountFormMode) => {
                 model: institutionId,
                 label: t("fields.institution.label"),
                 options: institutionOptions.value,
-                required: true,
+                required: isRequired(sharedSchema.shape.institutionId),
                 disabled: institutionSelectDisabled.value,
             },
             {
@@ -121,34 +134,34 @@ export const useUserAccountFormFields = (mode: UserAccountFormMode) => {
                 name: "username",
                 model: username,
                 label: t("fields.username.label"),
-                required: true,
+                required: isRequired(sharedSchema.shape.username),
+                rules: lengthRules(sharedSchema.shape.username),
             },
             {
                 type: "text" as const,
                 name: "name",
                 model: name,
                 label: t("fields.name.label"),
-                required: true,
+                required: isRequired(sharedSchema.shape.name),
+                rules: lengthRules(sharedSchema.shape.name),
             },
             {
                 type: "text" as const,
                 name: "surname",
                 model: surname,
                 label: t("fields.surname.label"),
-                required: true,
+                required: isRequired(sharedSchema.shape.surname),
+                rules: lengthRules(sharedSchema.shape.surname),
             },
             {
                 type: "text" as const,
                 name: "email",
                 model: email,
                 label: t("fields.email.label"),
+                required: isRequired(sharedSchema.shape.email),
                 rules: [
-                    (v: string | undefined) =>
-                        !v ||
-                        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ||
-                        i18n.global.t(
-                            "userAccount.general.validation.invalidEmail",
-                        ),
+                    ...lengthRules(sharedSchema.shape.email),
+                    ...formatRules(sharedSchema.shape.email),
                 ],
             },
             {
@@ -157,7 +170,7 @@ export const useUserAccountFormFields = (mode: UserAccountFormMode) => {
                 model: timezone,
                 label: t("fields.timezone.label"),
                 options: timezoneOptions,
-                required: true,
+                required: isRequired(sharedSchema.shape.timezone),
             },
         ];
 
@@ -168,23 +181,23 @@ export const useUserAccountFormFields = (mode: UserAccountFormMode) => {
                     name: "password",
                     model: password,
                     label: t("fields.password.label"),
-                    required: true,
-                    rules: [useRules().minLength(8)],
+                    required: isRequired(
+                        userAccountCreateSchema.shape.newPassword,
+                    ),
+                    rules: lengthRules(
+                        userAccountCreateSchema.shape.newPassword,
+                    ),
                 },
                 {
                     type: "password" as const,
                     name: "confirmPassword",
                     model: confirmPassword,
                     label: t("fields.confirmPassword.label"),
-                    required: true,
+                    required: isRequired(
+                        userAccountCreateSchema.shape.confirmNewPassword,
+                    ),
+                    rules: [confirmPasswordRule],
                     validationDependsOn: ["password"],
-                    rules: [
-                        (v: string | undefined) =>
-                            v === password.value ||
-                            i18n.global.t(
-                                "userAccount.general.validation.passwordsDontMatch",
-                            ),
-                    ],
                 },
             );
         }
@@ -199,7 +212,7 @@ export const useUserAccountFormFields = (mode: UserAccountFormMode) => {
             model: role,
             label: t("fields.role.label"),
             options: availableRoles.value,
-            required: true,
+            required: isRequired(sharedSchema.shape.userRoles),
             disabled: mode === "profile",
         },
     ]);

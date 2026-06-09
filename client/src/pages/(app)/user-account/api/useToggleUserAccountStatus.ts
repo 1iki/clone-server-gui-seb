@@ -1,49 +1,93 @@
-import { useMutation } from "@/composables/useMutation.ts";
+import { computed } from "vue";
+import { useMutation, useQueryClient } from "@tanstack/vue-query";
+import { getUserAccountsQueryKey } from "@/api/seb-server/generated/hey-api/@tanstack/vue-query.gen.ts";
+import { heySebServerClient } from "@/api/seb-server/http/heySebServerClient.ts";
 import {
     activateUserAccount,
     deactivateUserAccount,
 } from "@/services/seb-server/userAccountService.ts";
+import {
+    entityProcessingReportToAppError,
+    toAppErrorOrUndefined,
+} from "@/services/errors/toAppError.ts";
+import type { UserAccountPage } from "@/models/userAccount.ts";
+import type { EntityProcessingReport } from "@/api/seb-server/generated/hey-api/types.gen.ts";
+
+const listKey = () => getUserAccountsQueryKey({ client: heySebServerClient });
+
+const flipActiveInList =
+    (uuid: string, isActive: boolean) =>
+    (page: UserAccountPage | undefined): UserAccountPage | undefined =>
+        page
+            ? {
+                  ...page,
+                  content: page.content?.map((account) =>
+                      account.uuid === uuid
+                          ? { ...account, active: isActive }
+                          : account,
+                  ),
+              }
+            : page;
+
+const throwOnReportErrors = async (
+    report: Promise<EntityProcessingReport>,
+): Promise<EntityProcessingReport> => {
+    const resolved = await report;
+    const reportError = entityProcessingReportToAppError(resolved);
+    if (reportError) {
+        throw reportError;
+    }
+    return resolved;
+};
 
 export const useToggleUserAccountStatus = () => {
-    const {
-        mutateData: changeUserAccountStatus,
-        error,
-        loading,
-    } = useMutation(async (uuid: string, active: boolean) => {
-        const response = active
-            ? await deactivateUserAccount(uuid)
-            : await activateUserAccount(uuid);
+    const queryClient = useQueryClient();
 
-        if (response === null) {
-            throw new Error("Failed to change user account status.");
-        }
+    const invalidateList = () =>
+        queryClient.invalidateQueries({ queryKey: listKey() });
+
+    const activate = useMutation({
+        mutationFn: (uuid: string) =>
+            throwOnReportErrors(activateUserAccount(uuid)),
+        onSuccess: (_data, uuid) => {
+            queryClient.setQueriesData<UserAccountPage>(
+                { queryKey: listKey() },
+                flipActiveInList(uuid, true),
+            );
+            invalidateList();
+        },
     });
 
-    const changeUserAccountStatusFromItem = async (
-        item: Record<string, unknown>,
+    const deactivate = useMutation({
+        mutationFn: (uuid: string) =>
+            throwOnReportErrors(deactivateUserAccount(uuid)),
+        onSuccess: (_data, uuid) => {
+            queryClient.setQueriesData<UserAccountPage>(
+                { queryKey: listKey() },
+                flipActiveInList(uuid, false),
+            );
+            invalidateList();
+        },
+    });
+
+    const changeUserAccountStatus = (
+        uuid: string,
+        isCurrentlyActive: boolean,
     ) => {
-        const uuid = item.uuid;
-        const active = item.active;
-
-        if (typeof uuid !== "string") {
-            throw new Error(
-                "useToggleUserAccountStatus: row item is missing a string uuid",
-            );
-        }
-
-        if (typeof active !== "boolean") {
-            throw new Error(
-                "useToggleUserAccountStatus: row item is missing a boolean active flag",
-            );
-        }
-
-        await changeUserAccountStatus(uuid, active);
+        activate.reset();
+        deactivate.reset();
+        const mutation = isCurrentlyActive ? deactivate : activate;
+        return mutation.mutateAsync(uuid);
     };
 
     return {
         changeUserAccountStatus,
-        toggleUserAccountStatusFromItem: changeUserAccountStatusFromItem,
-        error,
-        loading,
+        isPending: computed(
+            () => activate.isPending.value || deactivate.isPending.value,
+        ),
+        error: computed(() => {
+            const err = activate.error.value ?? deactivate.error.value;
+            return toAppErrorOrUndefined(err);
+        }),
     };
 };

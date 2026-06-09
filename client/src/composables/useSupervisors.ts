@@ -1,12 +1,12 @@
 import { useFetch } from "@/composables/useFetch";
-import { getSupervisorNames } from "@/services/seb-server/userAccountService";
-import { useUserAccountStore } from "@/stores/authentication/userAccountStore";
+import { getUserAccountSupervisors } from "@/services/seb-server/userAccountService";
+import { getCurrentUser } from "@/composables/useCurrentUser";
 
 export const useSupervisors = () =>
     useFetch(
         () =>
-            getSupervisorNames({
-                institutionId: useUserAccountStore().userAccount?.institutionId,
+            getUserAccountSupervisors({
+                institutionId: getCurrentUser()?.institutionId,
             }),
         { immediate: true },
     );

@@ -1,24 +1,32 @@
-import type { Ref } from "vue";
-import { useFetch } from "@/composables/useFetch.ts";
-import type { UserAccountResponse } from "@/models/userAccount.ts";
+import { computed, type Ref } from "vue";
+import { keepPreviousData, useQuery } from "@tanstack/vue-query";
+import { getUserAccountsQueryKey } from "@/api/seb-server/generated/hey-api/@tanstack/vue-query.gen.ts";
+import { heySebServerClient } from "@/api/seb-server/http/heySebServerClient.ts";
 import { getUserAccounts } from "@/services/seb-server/userAccountService.ts";
-import * as tableUtils from "@/utils/table/tableUtils.ts";
-import type { ServerTablePaging } from "@/models/types.ts";
+import { toAppErrorOrUndefined } from "@/services/errors/toAppError.ts";
+import type { GetUserAccountsData } from "@/api/seb-server/generated/hey-api/types.gen.ts";
 
 export const useUserAccounts = (
-    paging: Readonly<Ref<ServerTablePaging>>,
-    searchField: Readonly<Ref<string | undefined>>,
-    selectedStatus: Readonly<Ref<string | undefined>>,
-    selectedInstitutionId: Readonly<Ref<string | undefined>>,
+    query: Readonly<Ref<GetUserAccountsData["query"]>>,
 ) => {
-    return useFetch<UserAccountResponse>(() =>
-        getUserAccounts(
-            tableUtils.assignUserAccountSelectPagingOptions(
-                paging.value,
-                searchField.value,
-                selectedStatus.value,
-                selectedInstitutionId.value,
-            ),
+    const result = useQuery({
+        queryKey: computed(() =>
+            getUserAccountsQueryKey({
+                client: heySebServerClient,
+                query: query.value,
+            }),
         ),
-    );
+        queryFn: ({ signal }) => getUserAccounts(query.value, { signal }),
+        placeholderData: keepPreviousData,
+    });
+
+    const error = computed(() => toAppErrorOrUndefined(result.error.value));
+
+    return {
+        data: result.data,
+        isPending: result.isPending,
+        isFetching: result.isFetching,
+        error,
+        refetch: () => result.refetch(),
+    };
 };

@@ -1,33 +1,47 @@
-import { useFetch } from "@/composables/useFetch";
+import { computed, ref } from "vue";
+import { useQuery } from "@tanstack/vue-query";
+import { getCurrentUserAccountQueryKey } from "@/api/seb-server/generated/hey-api/@tanstack/vue-query.gen.ts";
+import { heySebServerClient } from "@/api/seb-server/http/heySebServerClient";
+import { getCurrentUserAccount } from "@/services/seb-server/userAccountService";
+import { queryClient } from "@/services/http/queryClient";
+import { toAppErrorOrUndefined } from "@/services/errors/toAppError";
 import type { UserAccount } from "@/models/userAccount";
-import { getPersonalUserAccount } from "@/services/seb-server/userAccountService";
 
-const {
-    data: user,
-    loading,
-    error,
-    fetchData,
-} = useFetch<UserAccount>(getPersonalUserAccount);
+export const currentUserQueryKey = () =>
+    getCurrentUserAccountQueryKey({ client: heySebServerClient });
+
+const currentUser = ref<UserAccount>();
+
+const syncCurrentUserFromCache = () => {
+    const cached = queryClient.getQueryData<UserAccount>(currentUserQueryKey());
+    if (currentUser.value !== cached) {
+        currentUser.value = cached;
+    }
+};
+
+syncCurrentUserFromCache();
+queryClient.getQueryCache().subscribe(syncCurrentUserFromCache);
 
 export function clearCurrentUser(): void {
-    user.value = undefined;
-    error.value = undefined;
-    loading.value = false;
+    queryClient.removeQueries({ queryKey: currentUserQueryKey() });
+}
+
+export function getCurrentUser(): UserAccount | undefined {
+    return currentUser.value;
 }
 
 export function useCurrentUser() {
-    if (
-        user.value === undefined &&
-        !loading.value &&
-        error.value === undefined
-    ) {
-        void fetchData();
-    }
+    const query = useQuery({
+        queryKey: currentUserQueryKey(),
+        queryFn: ({ signal }) => getCurrentUserAccount({ signal }),
+        staleTime: Infinity,
+    });
 
     return {
-        user,
-        loading,
-        error,
-        refetch: fetchData,
+        data: query.data,
+        isPending: query.isPending,
+        isFetching: query.isFetching,
+        error: computed(() => toAppErrorOrUndefined(query.error.value)),
+        refetch: () => query.refetch(),
     };
 }
